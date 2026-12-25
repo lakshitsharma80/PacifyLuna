@@ -12,7 +12,7 @@ want to understand *why* each piece exists, read the inline comments in the
 source files too — they're the primary documentation, written assuming no
 prior Transformer knowledge.
 
-> **Read this before training anything:** the 50-conversation sample
+> **Read this before training anything:** the 51-conversation sample
 > dataset shipped in `data/sample_conversations.jsonl` exists so you can run
 > the *entire pipeline* end-to-end quickly and confirm it works. It is far
 > too small to produce a fluent conversational model. See
@@ -49,16 +49,18 @@ minillm_project/
 │   ├── attention.py                # multi-head causal self-attention
 │   ├── model.py                    # full Transformer: embeddings, blocks, LM head
 │   ├── dataset.py                   # JSONL/text loading, tokenization, batching
+│   ├── prepare_data.py              # download and format QA + math reasoning data
 │   ├── train.py                      # training loop (CLI entry point)
 │   ├── inference.py                   # generation + chat CLI (CLI entry point)
 │   ├── quantize.py                     # INT8 quantization + measured benchmarking
 │   ├── _bench_worker.py                 # subprocess helper used by quantize.py
 │   └── utils.py                          # seeding, checkpointing, misc helpers
-├── tests/                          # pytest suite (40 tests, see "Testing" below)
+├── tests/                          # pytest suite (43 tests, see "Testing" below)
 ├── data/
 │   └── sample_conversations.jsonl    # small original example dataset
 ├── notebooks/
 │   └── MiniLLM_Colab_Training.ipynb   # ready-to-run Google Colab notebook
+├── main.ipynb                         # local/Colab training and chat workflow
 ├── checkpoints/                        # created by training (gitignored-style, empty at first)
 ├── requirements.txt
 └── README.md                              # you are here
@@ -374,25 +376,64 @@ local use, no Colab-specific code paths.
 
 Quick manual version, if you'd rather not use the notebook:
 ```bash
-!git clone <your-repo-url> /content/minillm_project   # or upload+unzip
-%cd /content/minillm_project
+!git clone https://github.com/lakshitsharma80/PacifyLuna.git /content/PacifyLuna
+%cd /content/PacifyLuna
 !pip install -q -r requirements.txt
-!python -m minillm.train --train_path data/your_data.jsonl --out_dir checkpoints --max_epochs 20
+!python -m minillm.prepare_data
+!python -m minillm.train --train_path data/large_dataset/train.jsonl --val_path data/large_dataset/val.jsonl --out_dir checkpoints_large --max_epochs 5 --batch_size 32 --vocab_size 2048
 ```
 
 ---
 
 ## Preparing a larger dataset
 
-The shipped `data/sample_conversations.jsonl` (50 short conversations,
+The shipped `data/sample_conversations.jsonl` (51 short conversations,
 written as original examples for this project) is a *format reference and
-pipeline test*, not training data for a usable model. To train something
-that actually converses reasonably, you need a dataset that is both larger
-(realistically: tens of thousands of conversational turns or more — small
-models still need a lot of examples to learn grammar and structure from
-scratch) and **legally usable** (content you have the rights to train on:
-your own writing, permissively-licensed conversational datasets, or data
-you've generated yourself, e.g. with a scripted FAQ/persona).
+pipeline test*, not training data for a useful model. Run
+`python -m minillm.prepare_data` to download and combine:
+
+- **[Databricks Dolly 15K](https://huggingface.co/datasets/databricks/databricks-dolly-15k)**
+  for general instruction following and question
+  answering. It is licensed **CC BY-SA 3.0**; follow its attribution and
+  share-alike terms if redistributing a trained derivative.
+- **[OpenAI GSM8K](https://github.com/openai/grade-school-math)** for 7,473
+  multi-step grade-school math problems and worked
+  solutions. It is licensed **MIT**.
+
+The script also includes the project's sample conversations, shuffles
+examples deterministically, and writes a 95/5 train/validation split to
+`data/large_dataset/train.jsonl` and `data/large_dataset/val.jsonl`. Raw
+downloads are cached in `data/downloads/` and are not bundled with the repo.
+`data/large_dataset/ATTRIBUTION.txt` records the source URLs and licenses;
+prepared records also retain a `source` field.
+
+To train the from-scratch MiniLLM on the full combined dataset:
+
+```bash
+python -m minillm.train \
+    --train_path data/large_dataset/train.jsonl \
+    --val_path data/large_dataset/val.jsonl \
+    --out_dir checkpoints_large \
+    --max_epochs 5 \
+    --batch_size 32 \
+    --vocab_size 2048
+```
+
+For a quicker CPU run, prepare a subset and use a smaller network:
+
+```bash
+python -m minillm.prepare_data --dolly_limit 3000 --gsm8k_limit 1500
+python -m minillm.train \
+    --train_path data/large_dataset/train.jsonl \
+    --val_path data/large_dataset/val.jsonl \
+    --out_dir checkpoints_large \
+    --max_epochs 1 --batch_size 8 --context_length 128 \
+    --n_layer 2 --n_head 4 --n_embd 128 --vocab_size 1024
+```
+
+This remains an educational, 15M-parameter model trained from random
+initialization; adding data improves exposure but does not make it equivalent
+to a pretrained large language model.
 
 **Format**: one JSON object per line in a `.jsonl` file:
 ```json
@@ -426,7 +467,7 @@ per line) for non-conversational/explanatory text, and a bare
 pytest tests/ -v
 ```
 
-40 tests across four files, all passing against this implementation:
+43 tests across five files cover this implementation:
 
 - **`test_tokenizer.py`** (14 tests): encode/decode round-trips (including
   unseen Unicode/emoji), special token IDs, deterministic + priority-
@@ -452,6 +493,9 @@ pytest tests/ -v
   runs and produces finite logits, generates text, and measurably shrinks
   file size) plus an end-to-end run of the real measured-benchmark
   function.
+- **`test_prepare_data.py`** (3 tests): Dolly context formatting, clean
+  step-by-step GSM8K answers, and deterministic complete train/validation
+  splits.
 
 ---
 
@@ -462,12 +506,12 @@ Important distinction this project is careful to keep clear:
 - **What has been built and verified here**: a complete, correct,
   from-scratch implementation — tokenizer, Transformer architecture,
   training loop, checkpointing/resume, quantization, inference/chat — with
-  40 passing automated tests, including a real (tiny-scale) training run
-  that demonstrably reduces loss, and real measured storage/RAM/speed
-  numbers on a full-spec (~15M parameter) model.
+  tests including a real (tiny-scale) training run that demonstrably reduces
+  loss, and real measured storage/RAM/speed numbers on a full-spec (~15M
+  parameter) model.
 - **What has *not* been done here**: training a production-quality,
   fluent conversational model. That requires a training corpus many orders
-  of magnitude larger than the 50-conversation sample included, and
+  of   magnitude larger than the 51-conversation sample included, and
   meaningful GPU time (the Colab notebook is set up for this, but actually
   running it to convergence is a step for you to take with your own, larger
   dataset). Any text this implementation generates *right now*, from the
@@ -542,6 +586,7 @@ imports inside the package (`from .config import ...`) resolve correctly.
 | `minillm/attention.py` | Multi-head causal self-attention, with both a fused (`F.scaled_dot_product_attention`) and a manual fallback implementation. |
 | `minillm/model.py` | `FeedForward`, `TransformerBlock`, and the full `MiniLLM` model: embeddings, stacked blocks, LM head, `forward()` (loss) and `generate()` (autoregressive sampling). |
 | `minillm/dataset.py` | Reads JSONL (conversational) or plain-text training files, renders conversations with structural special tokens, builds fixed-length `(input, target)` training blocks. |
+| `minillm/prepare_data.py` | Downloads and formats Dolly instruction data and GSM8K math reasoning into train/validation JSONL files. |
 | `minillm/train.py` | CLI training script: AdamW, gradient clipping, warmup+cosine LR schedule, validation, checkpointing, auto-resume. |
 | `minillm/inference.py` | `ChatSession` (history management, context-window truncation, generation with stop-at-`<eot>`) and the interactive CLI chat loop. |
 | `minillm/quantize.py` | INT8 dynamic quantization + the measured storage/RAM/speed benchmark suite. |
@@ -550,3 +595,4 @@ imports inside the package (`from .config import ...`) resolve correctly.
 | `tests/*.py` | The automated test suite described above. |
 | `data/sample_conversations.jsonl` | Original example conversational data (format reference + pipeline smoke test). |
 | `notebooks/MiniLLM_Colab_Training.ipynb` | End-to-end Google Colab walkthrough. |
+| `main.ipynb` | Local/Colab training, testing, quantization, and chat workflow. |

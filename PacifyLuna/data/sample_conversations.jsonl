@@ -1,3 +1,4 @@
+{"messages": [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "Hello! How can I help you today?"}]}
 {"messages": [{"role": "user", "content": "Hi there!"}, {"role": "assistant", "content": "Hello! How can I help you today?"}]}
 {"messages": [{"role": "user", "content": "What is your name?"}, {"role": "assistant", "content": "I am MiniLLM, a small assistant you trained yourself."}]}
 {"messages": [{"role": "user", "content": "How are you doing?"}, {"role": "assistant", "content": "I'm doing well, thank you for asking! How about you?"}]}
