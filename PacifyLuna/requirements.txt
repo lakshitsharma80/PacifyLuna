@@ -1,0 +1,14 @@
+# MiniLLM dependencies
+#
+# This project is intentionally dependency-light: no tokenizer library, no
+# HuggingFace, no pretrained-model hub client of any kind. Just PyTorch
+# (the neural network framework) and NumPy (used by a couple of utility
+# functions). Everything else (the Transformer architecture, the BPE
+# tokenizer, the training loop) is implemented from scratch in this
+# project's own code.
+
+torch>=2.1.0
+numpy>=1.24.0
+
+# Optional, only needed to run the automated test suite:
+pytest>=7.4.0
