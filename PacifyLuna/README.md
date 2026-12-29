@@ -1,4 +1,4 @@
-# MiniLLM
+# Pacify Luna
 
 A small (~15M parameter) decoder-only Transformer language model, **built
 and trained entirely from scratch** in PyTorch — no pretrained weights, no
